@@ -1,7 +1,11 @@
 import os
+import sys
 import logging
 from pathlib import Path
 import streamlit as st
+
+# Add project root to sys.path to allow imports starting with 'app.'
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 # Configure logging
 logging.basicConfig(
