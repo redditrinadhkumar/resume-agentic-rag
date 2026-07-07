@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -12,7 +13,25 @@ from app.llm.gemini_llm import llm_service
 logger = logging.getLogger(__name__)
 
 
-import re
+def discover_resume_pdfs(resume_dir: Optional[str] = None) -> List[Path]:
+    """Discover all PDF files recursively from the configured resume directory."""
+    target_dir = Path(resume_dir or config.RESUME_DIR)
+    logger.info("Configured resume directory: %s", target_dir)
+    logger.info("Configured resume directory absolute path: %s", target_dir.resolve())
+    logger.info("Resume directory exists: %s", target_dir.exists())
+
+    if not target_dir.exists() or not target_dir.is_dir():
+        logger.warning("Resume directory is missing or invalid: %s", target_dir)
+        return []
+
+    pdf_files = sorted(
+        path for path in target_dir.rglob("*") if path.is_file() and path.suffix.lower() == ".pdf"
+    )
+    logger.info("Discovered %d PDF file(s) in %s", len(pdf_files), target_dir)
+    for pdf_file in pdf_files:
+        logger.info("Discovered resume PDF: %s", pdf_file.resolve())
+    return pdf_files
+
 
 def clean_fallback_name(filename_stem: str) -> str:
     """Heuristically clean and extract candidate name from filename stem."""
@@ -80,11 +99,11 @@ def load_resume_documents(resume_dir: Optional[str] = None) -> List[Document]:
 
     target_dir = Path(resume_dir or config.RESUME_DIR)
 
-    if not target_dir.exists():
-        logger.warning("Resume directory does not exist: %s", target_dir)
+    if not target_dir.exists() or not target_dir.is_dir():
+        logger.warning("Resume directory does not exist or is not a directory: %s", target_dir)
         return []
 
-    pdf_files = sorted(target_dir.rglob("*.pdf"))
+    pdf_files = discover_resume_pdfs(str(target_dir))
 
     if not pdf_files:
         logger.warning("No PDF files found in resume directory: %s", target_dir)

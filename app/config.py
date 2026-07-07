@@ -17,6 +17,7 @@ class Config:
     RESUME_DIR = os.getenv("RESUME_DIR", str(BASE_DIR / "data"))
     TOP_K = int(os.getenv("TOP_K", "5"))
     SIMILARITY_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.5"))
+    DEBUG_MODE = os.getenv("DEBUG_MODE", "false").lower() in {"1", "true", "yes", "on"}
 
     @classmethod
     def validate(cls) -> None:

@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 from app.config import config
 from app.ingestion.index_builder import index_builder
+from app.ingestion.pdf_loader import discover_resume_pdfs
 from app.router.query_router import query_router
 from app.vector_store.chroma_store import chroma_store_service
 
@@ -96,21 +97,35 @@ with st.sidebar:
     # Ingestion Trigger
     if st.button("🔄 Index Resume PDFs", type="primary", use_container_width=True):
         resume_path = Path(config.RESUME_DIR)
-        
-        # Ensure resume directory exists
-        if not resume_path.exists():
+        logger.info("Configured resume directory: %s", resume_path)
+        logger.info("Configured resume directory absolute path: %s", resume_path.resolve())
+        logger.info("Resume directory exists: %s", resume_path.exists())
+
+        if not resume_path.exists() or not resume_path.is_dir():
             resume_path.mkdir(parents=True, exist_ok=True)
-            st.info(f"Created resume directory at {config.RESUME_DIR}. Please add PDF resumes there.")
-        
-        pdf_count = len(list(resume_path.glob("*.pdf")))
+            st.error(
+                f"Resume directory was not found or is invalid: {resume_path}. "
+                "Please create the folder and place your PDF resumes there before indexing."
+            )
+            logger.warning("Resume directory missing or invalid: %s", resume_path)
+            st.stop()
+
+        pdf_files = discover_resume_pdfs(str(resume_path))
+        pdf_count = len(pdf_files)
+        logger.info("Resume index button detected %d PDF file(s)", pdf_count)
+
         if pdf_count == 0:
-            st.warning(f"No PDF files found in `{config.RESUME_DIR}`. Add some files and try again.")
+            st.warning(
+                f"No PDF files were found in `{resume_path}`. "
+                "Please add resumes inside this folder or one of its subfolders and try again."
+            )
         else:
             with st.spinner("Processing resumes & generating embeddings..."):
                 try:
                     index_builder.build_index()
                     st.success(f"Successfully indexed {pdf_count} resume(s)!")
                 except Exception as e:
+                    logger.exception("Error building index")
                     st.error(f"Error building index: {str(e)}")
 
     st.markdown("---")
@@ -186,6 +201,18 @@ if user_query := st.chat_input("Ask about a candidate's skills, experience, or h
                         if analysis.get("context_retrieved"):
                             st.markdown("**2. Retrieved Section Context passed to LLM:**")
                             st.code(analysis["context_retrieved"], language="markdown")
+
+                        if config.DEBUG_MODE:
+                            st.markdown("**3. Debug Metrics:**")
+                            st.write(f"- **Retrieval Time:** `{analysis.get('retrieval_time', 'n/a')}`s")
+                            st.write(f"- **Gemini Time:** `{analysis.get('gemini_time', 'n/a')}`s")
+                            st.write(f"- **Total Latency:** `{analysis.get('total_time', 'n/a')}`s")
+
+                            if analysis.get("retrieval_details"):
+                                st.markdown("**4. Retrieved Resume Candidates:**")
+                                for item in analysis["retrieval_details"]:
+                                    st.write(f"- **{item.get('candidate')}** (score: {item.get('score')})")
+                                    st.caption(item.get("preview", ""))
 
                 # Store response in session state
                 st.session_state.messages.append({
