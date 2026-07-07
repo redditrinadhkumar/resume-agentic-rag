@@ -1,4 +1,5 @@
 import logging
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -70,6 +71,9 @@ def load_resume_documents(resume_dir: Optional[str] = None) -> List[Document]:
 
             content = "\n\n".join(pages_text).strip()
             candidate_name = extract_candidate_name(content, default_name=pdf_file.stem)
+            
+            # Proactively sleep 4.5 seconds to respect the Gemini API Free Tier 15 RPM limit
+            time.sleep(4.5)
 
             metadata = {
                 "filename": pdf_file.name,
