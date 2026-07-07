@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+import chromadb
 from llama_index.core import VectorStoreIndex, StorageContext
 from llama_index.core.schema import BaseNode
 from llama_index.core.vector_stores.types import VectorStore
@@ -26,13 +27,15 @@ class ChromaVectorStoreService:
         """Initialize and return a Chroma vector store."""
         if self._vector_store is None:
             logger.info(
-                "Initializing Chroma vector store at %s with collection %s",
+                "Initializing Chroma persistent client at %s with collection %s",
                 self.persist_dir,
                 self.collection_name,
             )
+            chroma_client = chromadb.PersistentClient(path=str(self.persist_dir))
+            chroma_collection = chroma_client.get_or_create_collection(name=self.collection_name)
+            
             self._vector_store = ChromaVectorStore(
-                collection_name=self.collection_name,
-                persist_dir=str(self.persist_dir),
+                chroma_collection=chroma_collection
             )
         return self._vector_store
 

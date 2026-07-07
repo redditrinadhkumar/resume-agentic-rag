@@ -15,7 +15,13 @@ class QueryRouter:
     """Routes and processes user queries regarding candidate resumes."""
 
     def __init__(self):
-        self.llm = llm_service.get_instance()
+        self._llm = None
+
+    @property
+    def llm(self):
+        if self._llm is None:
+            self._llm = llm_service.get_instance()
+        return self._llm
 
     def analyze_query(self, query: str) -> Dict[str, Any]:
         """Analyze the query using LLM to extract names, sections, and check if it is general."""
