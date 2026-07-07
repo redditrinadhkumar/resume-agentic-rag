@@ -29,3 +29,20 @@ class IndexBuilder:
 
 
 index_builder = IndexBuilder()
+
+
+if __name__ == "__main__":
+    import sys
+    
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
+    
+    logger.info("Initializing index build from CLI...")
+    try:
+        index_builder.build_index()
+        logger.info("CLI index build completed successfully!")
+    except Exception as e:
+        logger.error("CLI index build failed: %s", e, exc_info=True)
+        sys.exit(1)
