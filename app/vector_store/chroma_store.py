@@ -47,6 +47,7 @@ class ChromaVectorStoreService:
             storage_context=storage_context,
             embed_model=embedding_service.get_instance(),
             show_progress=False,
+            transformations=[],  # Override default chunking, keeping each document as exactly one chunk
         )
         logger.info("Created Chroma vector store index for %d document(s)", len(documents))
         return index
