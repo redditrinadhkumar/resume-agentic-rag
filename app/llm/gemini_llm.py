@@ -20,9 +20,9 @@ class LLMService:
         if cls._instance is None:
             # Ensure configuration is valid before initializing
             config.validate()
-            logger.info("Initializing Google Gemini LLM: models/gemini-1.5-flash")
+            logger.info("Initializing Google Gemini LLM: models/gemini-2.5-flash")
             cls._instance = Gemini(
-                model="models/gemini-1.5-flash",
+                model="models/gemini-2.5-flash",
                 api_key=config.GEMINI_API_KEY,
             )
         return cls._instance
