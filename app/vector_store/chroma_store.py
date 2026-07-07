@@ -1,0 +1,75 @@
+import logging
+from pathlib import Path
+from typing import Optional
+
+from llama_index.core import VectorStoreIndex, StorageContext
+from llama_index.core.schema import BaseNode
+from llama_index.core.vector_stores.types import VectorStore
+from llama_index.vector_stores.chroma import ChromaVectorStore
+
+from app.config import config
+from app.embeddings.huggingface_embed import embedding_service
+
+logger = logging.getLogger(__name__)
+
+
+class ChromaVectorStoreService:
+    """Service for creating and loading LlamaIndex vector stores with ChromaDB."""
+
+    def __init__(self, persist_dir: Optional[str] = None, collection_name: str = "resume_collection"):
+        self.persist_dir = Path(persist_dir or config.CHROMA_DB_DIR)
+        self.persist_dir.mkdir(parents=True, exist_ok=True)
+        self.collection_name = collection_name
+        self._vector_store: Optional[VectorStore] = None
+
+    def get_vector_store(self) -> VectorStore:
+        """Initialize and return a Chroma vector store."""
+        if self._vector_store is None:
+            logger.info(
+                "Initializing Chroma vector store at %s with collection %s",
+                self.persist_dir,
+                self.collection_name,
+            )
+            self._vector_store = ChromaVectorStore(
+                collection_name=self.collection_name,
+                persist_dir=str(self.persist_dir),
+            )
+        return self._vector_store
+
+    def create_index(self, documents) -> VectorStoreIndex:
+        """Create a VectorStoreIndex from a list of documents."""
+        vector_store = self.get_vector_store()
+        storage_context = StorageContext.from_defaults(vector_store=vector_store)
+        index = VectorStoreIndex.from_documents(
+            documents,
+            storage_context=storage_context,
+            embed_model=embedding_service.get_instance(),
+            show_progress=False,
+        )
+        logger.info("Created Chroma vector store index for %d document(s)", len(documents))
+        return index
+
+    def load_index(self, documents=None) -> VectorStoreIndex:
+        """Load an existing index from Chroma storage."""
+        vector_store = self.get_vector_store()
+        storage_context = StorageContext.from_defaults(vector_store=vector_store)
+
+        if documents is not None:
+            index = VectorStoreIndex.from_documents(
+                documents,
+                storage_context=storage_context,
+                embed_model=embedding_service.get_instance(),
+                show_progress=False,
+            )
+            logger.info("Loaded Chroma index with %d document(s)", len(documents))
+            return index
+
+        index = VectorStoreIndex.from_vector_store(
+            vector_store=vector_store,
+            embed_model=embedding_service.get_instance(),
+        )
+        logger.info("Loaded existing Chroma vector store index")
+        return index
+
+
+chroma_store_service = ChromaVectorStoreService()
