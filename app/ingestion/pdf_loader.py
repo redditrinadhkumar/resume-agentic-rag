@@ -12,8 +12,41 @@ from app.llm.gemini_llm import llm_service
 logger = logging.getLogger(__name__)
 
 
+import re
+
+def clean_fallback_name(filename_stem: str) -> str:
+    """Heuristically clean and extract candidate name from filename stem."""
+    if " - " in filename_stem:
+        parts = filename_stem.split(" - ")
+        name_part = parts[1].strip()
+        # If the second part is too short or generic, use the first part
+        if len(name_part) < 3 or name_part.lower() in ["resume", "rag", "profile"]:
+            name_part = parts[0].strip()
+    else:
+        name_part = filename_stem
+
+    # Remove generic words/suffixes case-insensitively
+    words_to_remove = ["resume", "rag", "profile", "_rag", "updated", "groundtruth", "ai", "project", "present"]
+    name_clean = name_part
+    for word in words_to_remove:
+        name_clean = re.sub(rf"\b{word}\b", "", name_clean, flags=re.IGNORECASE)
+
+    # Clean punctuation, underscores, and extra spaces
+    name_clean = name_clean.replace("_", " ").replace("-", " ")
+    name_clean = re.sub(r"\s+", " ", name_clean).strip()
+
+    # If it is empty or too short, return the original stem title-cased
+    if len(name_clean) < 3:
+        return filename_stem.replace("_", " ").replace("-", " ").title()
+
+    return name_clean.title()
+
+
 def extract_candidate_name(content: str, default_name: str) -> str:
-    """Extract candidate's actual full name from resume content using Gemini LLM."""
+    """Extract candidate's actual full name from resume content using Gemini LLM,
+    with a robust regex/string heuristic fallback if the API is rate-limited or quota is exceeded.
+    """
+    fallback_name = clean_fallback_name(default_name)
     try:
         llm = llm_service.get_instance()
         prompt = (
@@ -22,20 +55,20 @@ def extract_candidate_name(content: str, default_name: str) -> str:
             "Guidelines:\n"
             "- Return ONLY the extracted name (e.g. 'Krishna Kumar' or 'Pavan Kalyan') and absolutely nothing else.\n"
             "- Do not add labels like 'Name:', do not write a sentence, and do not use markdown formatting.\n"
-            f"- If you cannot determine the name from the text, return '{default_name}' exactly.\n\n"
+            f"- If you cannot determine the name from the text, return '{fallback_name}' exactly.\n\n"
             f"Resume Text (first 2000 characters):\n{content[:2000]}"
         )
         response = llm.complete(prompt)
         extracted_name = response.text.strip().strip("'\"").strip()
         # Validation: check if the name is too long or contains newlines (indicating a bad output)
         if not extracted_name or len(extracted_name) > 50 or "\n" in extracted_name:
-            logger.warning("Extracted name '%s' is invalid/empty, falling back to '%s'", extracted_name, default_name)
-            return default_name
+            logger.warning("Extracted name '%s' is invalid/empty, falling back to '%s'", extracted_name, fallback_name)
+            return fallback_name
         logger.info("Extracted candidate name '%s' from resume content", extracted_name)
         return extracted_name
     except Exception as e:
-        logger.warning("Failed to extract candidate name via LLM: %s. Falling back to '%s'", e, default_name)
-        return default_name
+        logger.warning("Failed to extract candidate name via LLM: %s. Falling back to heuristic: '%s'", e, fallback_name)
+        return fallback_name
 
 
 def load_resume_documents(resume_dir: Optional[str] = None) -> List[Document]:
