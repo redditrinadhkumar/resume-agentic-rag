@@ -71,5 +71,23 @@ class ChromaVectorStoreService:
         logger.info("Loaded existing Chroma vector store index")
         return index
 
+    def get_all_candidates(self) -> list[str]:
+        """Fetch all unique candidate names stored in the ChromaDB collection."""
+        try:
+            vector_store = self.get_vector_store()
+            if hasattr(vector_store, "_collection") and vector_store._collection is not None:
+                # Retrieve only metadata to get the stored candidate names
+                results = vector_store._collection.get(include=["metadatas"])
+                if results and "metadatas" in results:
+                    candidate_names = set()
+                    for meta in results["metadatas"]:
+                        if meta and "candidate_name" in meta:
+                            candidate_names.add(meta["candidate_name"])
+                    return sorted(list(candidate_names))
+            return []
+        except Exception as e:
+            logger.warning("Failed to fetch candidate list from ChromaDB: %s", e)
+            return []
+
 
 chroma_store_service = ChromaVectorStoreService()
