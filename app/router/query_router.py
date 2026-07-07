@@ -2,7 +2,6 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 
-from llama_index.core import VectorStoreIndex
 from llama_index.core.vector_stores import MetadataFilter, MetadataFilters
 
 from app.llm.gemini_llm import llm_service

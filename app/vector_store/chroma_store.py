@@ -4,7 +4,6 @@ from typing import Optional
 
 import chromadb
 from llama_index.core import VectorStoreIndex, StorageContext
-from llama_index.core.schema import BaseNode
 from llama_index.core.vector_stores.types import VectorStore
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
