@@ -147,24 +147,48 @@ with st.sidebar:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+def render_analysis_expander(analysis: dict, query_str: str, idx: int):
+    """Render the agentic process and detailed debug metrics in Streamlit."""
+    with st.expander(f"🔍 Show Agentic Steps & Analysis (Query #{idx})"):
+        st.markdown("### 1. Query Analysis & Understanding")
+        st.write(f"- **User Query:** `{query_str}`")
+        st.write(f"- **Detected Candidate(s):** `{analysis.get('candidate_names', [])}`")
+        if analysis.get('unresolved_names'):
+            st.write(f"- **Unresolved Candidate(s) in Query:** `{analysis.get('unresolved_names')}`")
+        st.write(f"- **Is General Query?** `{analysis.get('is_general_query', False)}`")
+        
+        st.markdown("### 2. Retrieval & Context Info")
+        st.write(f"- **Embedding Model:** `{config.EMBEDDING_MODEL}`")
+        st.write(f"- **Retrieval Time:** `{analysis.get('retrieval_time', 0.0)}` seconds")
+        
+        if analysis.get("retrieval_details"):
+            st.markdown("#### Retrieved Candidates:")
+            for item in analysis["retrieval_details"]:
+                st.write(f"- **Candidate:** `{item.get('candidate')}` | **Similarity Score:** `{item.get('score', 1.0)}`")
+                st.caption(f"Preview: {item.get('preview')}")
+        else:
+            st.write("- *No candidate nodes retrieved.*")
+            
+        if analysis.get("context_retrieved"):
+            st.markdown("#### Retrieved Context Block passed to Gemini:")
+            st.code(analysis["context_retrieved"], language="markdown")
+
+        if config.DEBUG_MODE:
+            st.markdown("### 3. Detailed Performance Debug Metrics")
+            st.write(f"- **Gemini LLM Generation Time:** `{analysis.get('gemini_time', 0.0)}` seconds")
+            st.write(f"- **Total System Response Time:** `{analysis.get('total_time', 0.0)}` seconds")
+            if analysis.get("prompt"):
+                st.markdown("#### Exact LLM Prompt:")
+                st.code(analysis["prompt"], language="text")
+
 # Display message history
-for msg in st.session_state.messages:
+for i, msg in enumerate(st.session_state.messages):
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
         
         # Display Agentic Process steps if they exist in metadata
         if msg.get("metadata") and msg["metadata"].get("analysis"):
-            analysis = msg["metadata"]["analysis"]
-            with st.expander("🔍 Show Agentic Steps & Analysis"):
-                st.markdown("**1. Query Understanding:**")
-                st.write(f"- **Extracted Names:** `{analysis.get('candidate_names', [])}`")
-                st.write(f"- **Resolved DB Names:** `{analysis.get('resolved_names', [])}`")
-                st.write(f"- **Requested Section:** `{analysis.get('section_requested', 'all').capitalize()}`")
-                st.write(f"- **Is General Query?** `{analysis.get('is_general_query', False)}`")
-                
-                if analysis.get("context_retrieved"):
-                    st.markdown("**2. Retrieved Section Context passed to LLM:**")
-                    st.code(analysis["context_retrieved"], language="markdown")
+            render_analysis_expander(msg["metadata"]["analysis"], msg.get("query", msg["content"]), i)
 
 # Chat input
 if user_query := st.chat_input("Ask about a candidate's skills, experience, or hobbies..."):
@@ -172,6 +196,7 @@ if user_query := st.chat_input("Ask about a candidate's skills, experience, or h
     with st.chat_message("user"):
         st.markdown(user_query)
     
+    query_idx = len(st.session_state.messages)
     st.session_state.messages.append({"role": "user", "content": user_query})
 
     # Generate assistant response
@@ -190,34 +215,14 @@ if user_query := st.chat_input("Ask about a candidate's skills, experience, or h
                 st.markdown(answer)
 
                 # Show agentic process visualization in chat
-                if status == "success" and analysis:
-                    with st.expander("🔍 Show Agentic Steps & Analysis"):
-                        st.markdown("**1. Query Understanding:**")
-                        st.write(f"- **Extracted Names:** `{analysis.get('candidate_names', [])}`")
-                        st.write(f"- **Resolved DB Names:** `{analysis.get('resolved_names', [])}`")
-                        st.write(f"- **Requested Section:** `{analysis.get('section_requested', 'all').capitalize()}`")
-                        st.write(f"- **Is General Query?** `{analysis.get('is_general_query', False)}`")
-                        
-                        if analysis.get("context_retrieved"):
-                            st.markdown("**2. Retrieved Section Context passed to LLM:**")
-                            st.code(analysis["context_retrieved"], language="markdown")
-
-                        if config.DEBUG_MODE:
-                            st.markdown("**3. Debug Metrics:**")
-                            st.write(f"- **Retrieval Time:** `{analysis.get('retrieval_time', 'n/a')}`s")
-                            st.write(f"- **Gemini Time:** `{analysis.get('gemini_time', 'n/a')}`s")
-                            st.write(f"- **Total Latency:** `{analysis.get('total_time', 'n/a')}`s")
-
-                            if analysis.get("retrieval_details"):
-                                st.markdown("**4. Retrieved Resume Candidates:**")
-                                for item in analysis["retrieval_details"]:
-                                    st.write(f"- **{item.get('candidate')}** (score: {item.get('score')})")
-                                    st.caption(item.get("preview", ""))
+                if analysis:
+                    render_analysis_expander(analysis, user_query, query_idx)
 
                 # Store response in session state
                 st.session_state.messages.append({
                     "role": "assistant",
                     "content": answer,
+                    "query": user_query,
                     "metadata": {"analysis": analysis}
                 })
 

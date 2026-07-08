@@ -12,7 +12,7 @@ class Config:
     """Application configuration loaded from environment variables."""
 
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+    EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-base-en-v1.5")
     CHROMA_DB_DIR = os.getenv("CHROMA_DB_DIR", str(BASE_DIR / "chroma_db"))
     RESUME_DIR = os.getenv("RESUME_DIR", str(BASE_DIR / "data"))
     TOP_K = int(os.getenv("TOP_K", "5"))

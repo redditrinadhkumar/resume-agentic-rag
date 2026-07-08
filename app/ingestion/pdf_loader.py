@@ -8,7 +8,6 @@ from llama_index.core import Document
 from pypdf import PdfReader
 
 from app.config import config
-from app.llm.gemini_llm import llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -44,13 +43,25 @@ def clean_fallback_name(filename_stem: str) -> str:
     else:
         name_part = filename_stem
 
+    # Remove roll numbers / academic IDs like '21H51A6740-' at the beginning of the name
+    name_part = re.sub(r'^[a-zA-Z0-9]{8,15}[-_]', '', name_part)
+    name_part = re.sub(r'\b[a-zA-Z0-9]{8,15}\b', '', name_part)
+
+    # Remove degree info and years like B.Tech-CSD(2021-25) or (2021-2025)
+    name_part = re.sub(r'\bB\.?Tech\b.*$', '', name_part, flags=re.IGNORECASE)
+    name_part = re.sub(r'\b[0-9]{4}-[0-9]{2,4}\b', '', name_part)
+    name_part = re.sub(r'\b[0-9]{4}\b', '', name_part)
+
+    # Remove file copy suffixes like (1), (2), etc.
+    name_part = re.sub(r'\(\d+\)', '', name_part)
+
     # Remove generic words/suffixes case-insensitively
-    words_to_remove = ["resume", "rag", "profile", "_rag", "updated", "groundtruth", "ai", "project", "present"]
+    words_to_remove = ["resume", "rag", "profile", "_rag", "updated", "groundtruth", "ai", "project", "present", "sample", "main"]
     name_clean = name_part
     for word in words_to_remove:
         name_clean = re.sub(rf"\b{word}\b", "", name_clean, flags=re.IGNORECASE)
 
-    # Clean punctuation, underscores, and extra spaces
+    # Clean punctuation, underscores, hyphens, and extra spaces
     name_clean = name_clean.replace("_", " ").replace("-", " ")
     name_clean = re.sub(r"\s+", " ", name_clean).strip()
 
@@ -62,32 +73,10 @@ def clean_fallback_name(filename_stem: str) -> str:
 
 
 def extract_candidate_name(content: str, default_name: str) -> str:
-    """Extract candidate's actual full name from resume content using Gemini LLM,
-    with a robust regex/string heuristic fallback if the API is rate-limited or quota is exceeded.
-    """
-    fallback_name = clean_fallback_name(default_name)
-    try:
-        llm = llm_service.get_instance()
-        prompt = (
-            "You are an expert recruitment assistant.\n"
-            "Analyze the text of the resume below and extract the candidate's actual full name (first and last name).\n"
-            "Guidelines:\n"
-            "- Return ONLY the extracted name (e.g. 'Krishna Kumar' or 'Pavan Kalyan') and absolutely nothing else.\n"
-            "- Do not add labels like 'Name:', do not write a sentence, and do not use markdown formatting.\n"
-            f"- If you cannot determine the name from the text, return '{fallback_name}' exactly.\n\n"
-            f"Resume Text (first 2000 characters):\n{content[:2000]}"
-        )
-        response = llm.complete(prompt)
-        extracted_name = response.text.strip().strip("'\"").strip()
-        # Validation: check if the name is too long or contains newlines (indicating a bad output)
-        if not extracted_name or len(extracted_name) > 50 or "\n" in extracted_name:
-            logger.warning("Extracted name '%s' is invalid/empty, falling back to '%s'", extracted_name, fallback_name)
-            return fallback_name
-        logger.info("Extracted candidate name '%s' from resume content", extracted_name)
-        return extracted_name
-    except Exception as e:
-        logger.warning("Failed to extract candidate name via LLM: %s. Falling back to heuristic: '%s'", e, fallback_name)
-        return fallback_name
+    """Extract candidate's actual full name from resume content without Gemini LLM."""
+    candidate_name = clean_fallback_name(default_name)
+    logger.info("Extracted candidate name '%s' from filename stem '%s'", candidate_name, default_name)
+    return candidate_name
 
 
 def load_resume_documents(resume_dir: Optional[str] = None) -> List[Document]:
@@ -123,9 +112,6 @@ def load_resume_documents(resume_dir: Optional[str] = None) -> List[Document]:
 
             content = "\n\n".join(pages_text).strip()
             candidate_name = extract_candidate_name(content, default_name=pdf_file.stem)
-            
-            # Proactively sleep 4.5 seconds to respect the Gemini API Free Tier 15 RPM limit
-            time.sleep(4.5)
 
             metadata = {
                 "filename": pdf_file.name,
