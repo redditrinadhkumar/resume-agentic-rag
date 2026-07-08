@@ -1,11 +1,50 @@
+import importlib.metadata
+importlib.metadata.packages_distributions = lambda: {}
+
 import os
 import sys
 import json
 import logging
 from pathlib import Path
+from unittest.mock import MagicMock
+
+# Monkey patch missing langchain_community.chat_models.vertexai module in ragas dependencies
+sys.modules['langchain_community.chat_models.vertexai'] = MagicMock()
 
 # Add project root to sys.path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
+
+# Patch Gemini to pop 'n' from kwargs since google.generativeai does not accept it
+from llama_index.llms.gemini import Gemini
+original_complete = Gemini.complete
+original_chat = Gemini.chat
+original_acomplete = Gemini.acomplete
+original_achat = Gemini.achat
+
+def clean_kwargs(kwargs):
+    for key in ["n", "temperature", "max_tokens", "stop", "top_p", "top_k", "frequency_penalty", "presence_penalty", "logit_bias"]:
+        kwargs.pop(key, None)
+
+def patched_complete(self, *args, **kwargs):
+    clean_kwargs(kwargs)
+    return original_complete(self, *args, **kwargs)
+
+def patched_chat(self, *args, **kwargs):
+    clean_kwargs(kwargs)
+    return original_chat(self, *args, **kwargs)
+
+def patched_acomplete(self, *args, **kwargs):
+    clean_kwargs(kwargs)
+    return original_acomplete(self, *args, **kwargs)
+
+def patched_achat(self, *args, **kwargs):
+    clean_kwargs(kwargs)
+    return original_achat(self, *args, **kwargs)
+
+Gemini.complete = patched_complete
+Gemini.chat = patched_chat
+Gemini.acomplete = patched_acomplete
+Gemini.achat = patched_achat
 
 from app.config import config
 from app.router.query_router import query_router
@@ -91,17 +130,40 @@ def run_evaluation():
     try:
         from datasets import Dataset
         from ragas import evaluate
-        from ragas.metrics import faithfulness, answer_relevance, context_recall, context_precision
+        from ragas.metrics import faithfulness, answer_relevancy, context_recall, context_precision
         from ragas.llms import LlamaIndexLLMWrapper
-        from ragas.embeddings import LlamaIndexEmbeddingsWrapper
+        from ragas.run_config import RunConfig
         from app.llm.gemini_llm import llm_service
         from app.embeddings.huggingface_embed import embedding_service
         
+        # Free HuggingFaceEmbedding to save RAM before Ragas loads
+        embedding_service._instance = None
+        import gc
+        gc.collect()
+
+        from langchain_core.embeddings import Embeddings
+        import google.generativeai as genai
+        
+        class RagasGeminiEmbeddings(Embeddings):
+            def __init__(self):
+                genai.configure(api_key=config.GEMINI_API_KEY)
+                
+            def embed_documents(self, texts: list[str]) -> list[list[float]]:
+                embeddings = []
+                for text in texts:
+                    res = genai.embed_content(model='models/gemini-embedding-001', content=text)
+                    embeddings.append(res['embedding'])
+                return embeddings
+                
+            def embed_query(self, text: str) -> list[float]:
+                res = genai.embed_content(model='models/gemini-embedding-001', content=text)
+                return res['embedding']
+        
         # Configure LLM/Embeddings for Ragas
         ragas_llm = LlamaIndexLLMWrapper(llm_service.get_instance())
-        ragas_embed = LlamaIndexEmbeddingsWrapper(embedding_service.get_instance())
+        ragas_embed = RagasGeminiEmbeddings()
         
-        metrics = [faithfulness, answer_relevance, context_recall, context_precision]
+        metrics = [faithfulness, answer_relevancy, context_recall, context_precision]
         for m in metrics:
             m.llm = ragas_llm
             if hasattr(m, "embeddings"):
@@ -115,9 +177,19 @@ def run_evaluation():
         }
         dataset = Dataset.from_dict(dataset_dict)
         
+        # Limit max_workers to 1 to run sequentially and avoid rate limits on free-tier Gemini API
+        run_config = RunConfig(
+            timeout=180,
+            max_retries=10,
+            max_wait=60,
+            max_workers=1,
+            exception_handling='raise'
+        )
+        
         eval_result = evaluate(
             dataset=dataset,
             metrics=metrics,
+            run_config=run_config
         )
         
         print("\n=== RAGAS Evaluation Results ===")

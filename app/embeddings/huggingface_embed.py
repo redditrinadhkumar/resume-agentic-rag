@@ -1,3 +1,6 @@
+import importlib.metadata
+importlib.metadata.packages_distributions = lambda: {}
+
 import logging
 from typing import Optional
 
